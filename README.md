@@ -142,6 +142,33 @@ Things to know:
   the link arrives.
 - **Use a link that only one app claims.** Give your test and production builds different paths.
 
+### Testing with a bank's app
+
+Finicity's test banks include **Finbank OAuth**, which signs the patron in through Mastercard's **FinBank** test app when it is installed. That
+lets you test the return from a bank's app without a real bank. Mastercard publishes the app on its
+[Connect integration page](https://developer.mastercard.com/open-finance-us/documentation/connect/integrating/): an APK for Android (and a
+TestFlight link for iOS). Mastercard says the app is available only in the US and India.
+
+**On an emulator:**
+
+1. Use a system image with Google Play, so Chrome is installed.
+2. Download the APK from Mastercard's page and install it: `adb install <path to the APK>`.
+3. Check that Android has verified the FinBank app's own links: `adb shell pm get-app-links com.connect.finbankoauth`. If they don't show
+   `verified`, run `adb shell pm verify-app-links --re-verify com.connect.finbankoauth` and check again.
+
+**On a phone:**
+
+1. On the phone, open Mastercard's page in Chrome and download the APK. Open the download; when Android asks, allow Chrome to install unknown
+   apps (Settings › Apps › Special app access › Install unknown apps). Or turn on USB debugging and use `adb install` as on an emulator.
+2. Check the FinBank app's links as in step 3 above.
+
+**Then:** set your bank-return link (and, until your `assetlinks.json` is live, approve its domain as in *Testing before your
+`assetlinks.json` is live*), run the sample with **New patron**, and choose **Finbank OAuth** when VIP Connect asks for a bank. The FinBank app
+opens for sign-in (it shows its own login page in a browser tab). After you approve, it opens your bank-return link and you are back in the
+sample, with VIP Connect where you left it.
+
+Pavilion has run these steps on an emulator; the phone steps have not been run yet.
+
 ## How a session ends
 
 Your app is told one of two things: the `returnURL` was reached, or the patron closed the browser session. Neither one tells you whether a
@@ -190,8 +217,9 @@ operator's values before it can run.
 
    `vip.environment` defaults to `cert`; add `vip.environment=<name>` only to use another test environment. The app calls
    `https://<vip.environment>.api-gaming.paviliononline.io/sdk`. `local.properties` is not checked in, so your values stay out of source control.
-3. To test a return from a bank's app, set your own package name and bank-return link, as in [Configure your app](#configure-your-app). An
-   emulator runs with the placeholders, but has no bank apps, so it cannot test a return from a bank's app.
+3. To test a return from a bank's app, set your own package name and bank-return link, as in [Configure your app](#configure-your-app), and
+   install Mastercard's FinBank test app on your emulator or phone (see [Testing with a bank's app](#testing-with-a-banks-app)). With the
+   placeholders the sample runs, but a bank's app cannot return the patron to it.
 4. If you are not using the built-in test patron, replace its values in `VIPSessionUrlViewModel.kt` (see [The test patron](#the-test-patron)).
 5. Choose your phone or emulator and run the `app` configuration.
 6. On the home screen, choose **Existing patron** or **New patron**, and tap **Launch VIP SDK**. VIP Connect opens in an Auth Tab.
