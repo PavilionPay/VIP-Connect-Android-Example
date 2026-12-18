@@ -37,6 +37,26 @@
 
 
         </activity>
+
+<!--        Receives the bank-return App Link that brings the patron back from their bank's app. The host and path-->
+<!--        come from vip.bankReturnHost and vip.bankReturnPath in local.properties, and your domain's-->
+<!--        assetlinks.json must list this app for autoVerify to succeed. See README.md.-->
+        <activity
+            android:name=".BankReturnActivity"
+            android:exported="true"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="${bankReturnHost}"
+                    android:path="${bankReturnPath}" />
+            </intent-filter>
+        </activity>
     </application>
 
 </manifest>

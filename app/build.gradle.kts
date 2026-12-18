@@ -11,7 +11,8 @@ val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
 }
-fun localValue(name: String): String = (localProperties.getProperty(name) ?: "").trim()
+fun localValue(name: String, default: String = ""): String =
+    (localProperties.getProperty(name) ?: "").trim().ifEmpty { default }
 
 android {
     namespace = "com.pavilionpay.vipconnect"
@@ -26,7 +27,17 @@ android {
 
         buildConfigField("String", "VIP_JWT_ISSUER", "\"${localValue("vip.jwtIssuer")}\"")
         buildConfigField("String", "VIP_JWT_SECRET", "\"${localValue("vip.jwtSecret")}\"")
-        buildConfigField("String", "VIP_ENVIRONMENT", "\"${localValue("vip.environment")}\"")
+        // Defaults to the cert test environment, where operators test.
+        buildConfigField("String", "VIP_ENVIRONMENT", "\"${localValue("vip.environment", "cert")}\"")
+
+        // The bank-return App Link: https://<vip.bankReturnHost><vip.bankReturnPath>. Used in the VIP Connect url
+        // and in the App Link intent filter in AndroidManifest.xml. See "Returning from the patron's bank app" in README.md.
+        val bankReturnHost = localValue("vip.bankReturnHost", "www.example.com")
+        val bankReturnPath = localValue("vip.bankReturnPath", "/vip-connect/bank-return")
+        buildConfigField("String", "VIP_BANK_RETURN_HOST", "\"$bankReturnHost\"")
+        buildConfigField("String", "VIP_BANK_RETURN_PATH", "\"$bankReturnPath\"")
+        manifestPlaceholders["bankReturnHost"] = bankReturnHost
+        manifestPlaceholders["bankReturnPath"] = bankReturnPath
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

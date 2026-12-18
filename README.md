@@ -63,7 +63,84 @@ The scheme of the `returnURL` must be the same in all three of these places. If 
 | The redirect scheme given to the Auth Tab | `RETURN_SCHEME`, passed to `AuthTabIntent.launch(...)` in `MainActivity.kt` |
 | The intent filter in `AndroidManifest.xml` | `<data android:scheme="closevip" />`, on an activity declared `singleTask` |
 
-You do not need App Links or a Digital Asset Links file to run the sample.
+Closing on the `returnURL` needs no App Link. The bank-return link below does.
+
+## Returning from the patron's bank app
+
+Pavilion connects bank accounts through one of two providers, Finicity or Plaid. Your operator is configured for one of them, and your app
+does not need to know which. Each provider has its own parameter for the link that returns the patron from their bank's app:
+
+| Your operator uses | Parameter |
+|---|---|
+| Finicity | `finicityRedirectUrl` |
+| Plaid | `plaidRedirectUrl` |
+
+Pass the same App Link in both. VIP Connect uses the one that matches your operator and ignores the other, so the same build works
+whichever provider your operator is on, and keeps working if that changes.
+
+When a patron adds a bank account, the bank signs them in. Where that happens depends on the patron's phone, not on your app:
+
+| Patron's situation | What happens | What your app needs |
+|---|---|---|
+| The bank signs in on a web page (the bank has no app, or its app is not installed) | Sign-in happens inside the same browser tab. The patron never leaves your app | Nothing more. The sample works as it is |
+| The bank's app is installed and the bank uses it for sign-in | Android switches to the bank's app. After the patron approves, something has to bring them back to your app | A verified App Link that your app claims, passed to VIP Connect in both parameters |
+
+Without the link, the patron is left in the bank's app after approving and has to switch back to your app by hand. With the link, the bank's
+app returns them to your app automatically.
+
+You cannot choose to support only the first case: any patron whose bank has its own app can be in the second.
+
+### Configure your app
+
+The sample includes the link, but it has to be on a domain you control, verified for your app. Set the host and path in `local.properties`
+(see [Steps](#steps)); the sample has placeholders:
+
+| Setting | Example | What it is |
+|---|---|---|
+| `vip.bankReturnHost` and `vip.bankReturnPath` | `www.yourdomain.com` and `/vip-connect/bank-return` | Your bank-return link, `https://www.yourdomain.com/vip-connect/bank-return`. The page does not need to exist |
+| `applicationId` in `app/build.gradle.kts` | `com.yourcompany.yourapp` | Your app's package name |
+
+The build uses them for:
+
+- **`finicityRedirectUrl` and `plaidRedirectUrl`**, added to the VIP Connect url in `VIPSessionUrlViewModel.kt` (`createVIPSessionUrl`).
+- **The App Link intent filter** (`android:autoVerify="true"`) on `BankReturnActivity` in `AndroidManifest.xml`.
+
+Then register the link:
+
+1. **List your app in your domain's Digital Asset Links file.** Serve `https://<vip.bankReturnHost>/.well-known/assetlinks.json` over https,
+   with no redirects, as JSON. The fingerprint is the SHA-256 of the certificate that signs your app (`./gradlew signingReport` shows it for
+   your debug and release keys):
+
+   ```json
+   [
+     {
+       "relation": ["delegate_permission/common.handle_all_urls"],
+       "target": {
+         "namespace": "android_app",
+         "package_name": "com.yourcompany.yourapp",
+         "sha256_cert_fingerprints": ["AB:CD:..."]
+       }
+     }
+   ]
+   ```
+
+   See Android's [Verify App Links](https://developer.android.com/training/app-links/verify-android-applinks).
+2. **Give the link to your Pavilion Payments representative.** Plaid only accepts links that have been registered with it, and Pavilion does
+   that registration. Finicity needs no registration.
+
+Things to know:
+
+- **Your app needs no code to continue the session.** When the bank's app opens the link, Android starts `BankReturnActivity`, which only brings
+  your app forward and closes; the Auth Tab with VIP Connect is still open underneath, where the patron left it. Do not close or restart the tab
+  when the link arrives. This return has been tested on an Android emulator with Mastercard's FinBank test app, in the Custom Tab fallback
+  and with the domain approved by hand (see the next point); it has not yet been tested with a verified App Link, in an Auth Tab or on a phone.
+- **Testing before your `assetlinks.json` is live.** Until Android has verified your domain, the bank's app opens the link in the browser. On a
+  test device you can approve the domain for your app yourself: Settings › Apps › your app › Open by default › Add link, or
+  `adb shell pm set-app-links-user-selection --user 0 --package <your applicationId> true <vip.bankReturnHost>`. Patrons' phones need the verified
+  App Link; `adb shell pm get-app-links <your applicationId>` shows whether Android has verified it.
+- **With Plaid, check the [main documentation](https://developer.vippreferred.com/Guides/native-integration-android)** for what your app does when
+  the link arrives.
+- **Use a link that only one app claims.** Give your test and production builds different paths.
 
 ## How a session ends
 
@@ -97,25 +174,28 @@ operator's values before it can run.
 - From [operator setup](https://developer.vippreferred.com/Onboarding/operator-setup): your operator's **JWT Secret** and **JWT Issuer**,
   and the name of the test environment your operator is in (such as `cert`). Please contact your Pavilion Payments representative if you need help
   obtaining these values.
-- A test patron that exists for your operator (see [The test patron](#the-test-patron)).
+- A test patron that exists for your operator, a test SSN from Pavilion, or neither if you use **New patron** (see [The test patron](#the-test-patron)).
 
 ### Steps
 
 1. Clone this repository and open it in Android Studio.
-2. Open `local.properties` in the project root (Android Studio creates it; create it if it is missing) and add three lines:
+2. Open `local.properties` in the project root (Android Studio creates it; create it if it is missing) and add these lines:
 
    ```
    vip.jwtSecret=<your operator's JWT Secret, exactly as provided (a Base64 string)>
    vip.jwtIssuer=<your operator's JWT Issuer>
-   vip.environment=<the test environment name, such as cert>
+   vip.bankReturnHost=<your bank-return host, such as www.yourdomain.com>
+   vip.bankReturnPath=<your bank-return path, such as /vip-connect/bank-return>
    ```
 
-   The app calls `https://<vip.environment>.api-gaming.paviliononline.io/sdk`. `local.properties` is not checked in, so your values stay out of
-   source control.
-3. If you are not using the built-in test patron, replace its values in `VIPSessionUrlViewModel.kt` (see [The test patron](#the-test-patron)).
-4. Choose your phone or emulator and run the `app` configuration.
-5. On the home screen, tap **Launch VIP SDK**. VIP Connect opens in an Auth Tab.
-6. Complete or cancel the transaction in VIP Connect. When VIP Connect navigates to `closevip://done`, the tab closes by itself and the home screen
+   `vip.environment` defaults to `cert`; add `vip.environment=<name>` only to use another test environment. The app calls
+   `https://<vip.environment>.api-gaming.paviliononline.io/sdk`. `local.properties` is not checked in, so your values stay out of source control.
+3. To test a return from a bank's app, set your own package name and bank-return link, as in [Configure your app](#configure-your-app). An
+   emulator runs with the placeholders, but has no bank apps, so it cannot test a return from a bank's app.
+4. If you are not using the built-in test patron, replace its values in `VIPSessionUrlViewModel.kt` (see [The test patron](#the-test-patron)).
+5. Choose your phone or emulator and run the `app` configuration.
+6. On the home screen, choose **Existing patron** or **New patron**, and tap **Launch VIP SDK**. VIP Connect opens in an Auth Tab.
+7. Complete or cancel the transaction in VIP Connect. When VIP Connect navigates to `closevip://done`, the tab closes by itself and the home screen
    shows "VIP Connect session ended." VIP Connect uses the same `returnURL` after a finished transaction and after a cancelled one, so this
    message does not by itself mean a transaction was made.
 
@@ -123,24 +203,37 @@ operator's values before it can run.
 
 | What you see | Cause |
 |---|---|
-| "Session Creation Failed" | The three values are missing from `local.properties`, the API rejected them, or the test patron does not exist for your operator. Rebuild after changing `local.properties` |
+| "Session Creation Failed" | The message says which: the values are missing from `local.properties`, the API rejected them, the test patron does not exist for your operator, or no patron was found for the test SSN. Rebuild after changing `local.properties` |
 
 ### The test patron
 
-The sample creates a session for one fixed, existing patron. The values are in `defaultPreferredUser` in `VIPSessionUrlViewModel.kt`:
+The switch above the launch button picks the patron for the next session:
+
+- **Existing patron** (the default): a patron who is already enrolled. Leave **Test SSN** empty to use the built-in test patron (below), or
+  enter a test SSN that Pavilion gave you for a patron pre-loaded in the test environment. The sample finds that patron with an
+  [account lookup](https://developer.vippreferred.com/Resources/API%20Library/account-lookup) (`IdType` `SS`) and creates the session with the
+  VIP card number and date of birth it returns. The field is masked, and the SSN is never logged or saved. In your own app, run the lookup on
+  your backend, never in the app.
+- **New patron**: a patron VIP Preferred hasn't seen, who enrolls in the session. The sample makes a different one every time, with a new
+  `patronID` and a made-up test ID number (`5555` followed by five random digits), and creates the session with
+  [`patronsession/new`](https://developer.vippreferred.com/Resources/API%20Library/patron-session-new). Use it to go through enrollment and link a
+  bank account from scratch. The values are in `newPatronSessionRequest` in `VIPSessionUrlViewModel.kt`. They are test values for a test
+  environment: your app sends the patron's own details from your backend.
+
+The built-in test patron's values are in `ExistingPatron.builtIn` in `VIPSessionUrlViewModel.kt`:
 
 | Field | Value |
 |---|---|
-| `patronId` | `cb7c887d-6687-4aa5-a664-31cf6c810df7` |
+| `patronID` | `cb7c887d-6687-4aa5-a664-31cf6c810df7` |
 | `vipCardNumber` | `7210806973` |
 | `dateOfBirth` | `04/15/1980` |
 
 The session is created with [`patronsession/existing`](https://developer.vippreferred.com/Resources/API%20Library/patron-session-existing), so the patron must
 already exist for your operator in the environment you chose. If this patron does not exist for your operator, replace the three values with a
-patron of your own. The sample does not enroll new patrons.
+patron of your own, enter a test SSN from Pavilion, or use **New patron**.
 
-`toPatronRequest` in the same file sets the rest of the request: a 10.00 deposit, a new `transactionID` for every session, `productType` `0` and the
-`returnURL` `closevip://done`.
+The same file sets the rest of the request: a 10.00 deposit, a new `transactionID` for every session, `productType` `0` and the `returnURL`
+`closevip://done`.
 
 ## Building your own app
 
@@ -152,13 +245,14 @@ service that holds the secret values and acts as a middle layer between the app 
 
 Before you ship:
 
-- **Move token signing and session creation to your backend.** It holds the operator secret, calls `patronsession/existing`, and returns only the
-  session id to the app.
+- **Move token signing and session creation to your backend.** It holds the operator secret, calls `patronsession/existing` or `patronsession/new`
+  (and the account lookup, if you use it), and returns only the session id to the app.
 - **Send real patron and transaction data** in place of the built-in patron, the fixed 10.00 amount and the generated `transactionID`.
 - **Choose your own `returnURL` scheme**, unique to your app, and change it in every place listed under
   [Returning to the app from VIP Connect](#returning-to-the-app-from-vip-connect).
 - **Keep the browser session and private mode.** Do not replace it with a WebView.
+- **Use your own bank-return App Link**, verified for your app and registered with Pavilion, as in [Configure your app](#configure-your-app).
 - **Point at your production environment** once your operator is set up there.
 
-What you can copy as-is: `authTabLauncher`, `launchVipConnect` and `handleReturnUrl` in `MainActivity.kt`, plus the intent filter and the `singleTask` setting in
-`AndroidManifest.xml`.
+What you can copy as-is: `authTabLauncher`, `launchVipConnect` and `handleReturnUrl` in `MainActivity.kt`, `BankReturnActivity.kt`, and the two
+intent filters and the `singleTask` setting in `AndroidManifest.xml`.
